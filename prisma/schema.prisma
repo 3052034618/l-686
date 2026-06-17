@@ -1,0 +1,278 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// 动物档案
+model Animal {
+  id            Int          @id @default(autoincrement())
+  name          String
+  species       String
+  dietType      String       // 食性: 肉食性/草食性/杂食性
+  healthStatus  String       // 健康状况: 健康/亚健康/患病/孕期
+  exhibitPoolId Int?
+  exhibitPool   ExhibitPool? @relation(fields: [exhibitPoolId], references: [id])
+  feedingHabits String       // 投喂习性（JSON格式存储详细信息）
+  isPregnant    Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  feedingPlans  FeedingPlan[]
+  healthRecords HealthRecord[]
+  poolAssignments PoolAssignment[] @relation("PoolAssignmentAnimal")
+}
+
+// 展池
+model ExhibitPool {
+  id           Int             @id @default(autoincrement())
+  name         String
+  poolNumber   String          @unique
+  capacity     Int             // 容量（立方米）
+  poolType     String          // 展池类型: 淡水/海水/特殊展区
+  status       String          // 状态: 正常展示/清洁中/维修中/隔离区
+  lastCleaned  DateTime?
+  nextCleanTime DateTime?
+  animals      Animal[]
+  waterQuality WaterQualityRecord[]
+  devices      Device[]
+  assignments  PoolAssignment[]
+}
+
+// 投喂计划
+model FeedingPlan {
+  id          Int       @id @default(autoincrement())
+  animalId    Int
+  animal      Animal    @relation(fields: [animalId], references: [id])
+  planDate    DateTime
+  feedingTime DateTime
+  foodType    String
+  foodAmount  Float     // 投喂量（kg）
+  status      String    // 待执行/已执行/已取消
+  confirmedBy String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// 展池分配方案
+model PoolAssignment {
+  id          Int         @id @default(autoincrement())
+  poolId      Int
+  pool        ExhibitPool @relation(fields: [poolId], references: [id])
+  animalId    Int
+  animal      Animal      @relation("PoolAssignmentAnimal", fields: [animalId], references: [id])
+  startDate   DateTime
+  endDate     DateTime
+  status      String      // 待审批/已批准/已拒绝/已执行
+  approvalBy  String?
+  approvalAt  DateTime?
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+// 审批流程
+model Approval {
+  id              Int       @id @default(autoincrement())
+  type            String    // 投喂计划/展池分配/调班申请
+  relatedId       Int       // 关联记录ID
+  applicant       String
+  applicantRole   String
+  status          String    // 待审批/已批准/已拒绝/已调整
+  approver        String?
+  approverRole    String?
+  approvalAt      DateTime?
+  approvalComment String?
+  adjustmentNote  String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// 水质监测记录
+model WaterQualityRecord {
+  id          Int       @id @default(autoincrement())
+  poolId      Int
+  pool        ExhibitPool @relation(fields: [poolId], references: [id])
+  temperature Float     // 温度
+  ph          Float     // pH值
+  ammonia     Float     // 氨氮浓度
+  timestamp   DateTime  @default(now())
+  isNormal    Boolean
+  alertLevel  String?   // 正常/一级警报/二级警报/三级警报
+  processed   Boolean   @default(false)
+  processNote String?
+  alerts      WaterQualityAlert[] @relation("AlertRecord")
+}
+
+// 水质警报
+model WaterQualityAlert {
+  id           Int       @id @default(autoincrement())
+  recordId     Int
+  record       WaterQualityRecord @relation("AlertRecord", fields: [recordId], references: [id])
+  level        String    // 一级/二级/三级
+  message      String
+  acknowledged Boolean   @default(false)
+  handled      Boolean   @default(false)
+  handler      String?
+  handleNote   String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+// 设备
+model Device {
+  id             Int           @id @default(autoincrement())
+  name           String
+  deviceType     String        // 循环过滤系统/温控设备/投喂设备等
+  poolId         Int?
+  pool           ExhibitPool?  @relation(fields: [poolId], references: [id])
+  installDate    DateTime
+  runHours       Float         @default(0)  // 累计运行时长
+  useCount       Int           @default(0)  // 累计使用次数
+  status         String        // 正常运行/待机/故障/维修中/已报废
+  lastMaintainAt DateTime?
+  nextMaintainAt DateTime?
+  maintainCycle  Float         // 维保周期（小时）
+  parts          DevicePart[]
+  workOrders     MaintenanceOrder[]
+}
+
+// 设备备件
+model DevicePart {
+  id         Int    @id @default(autoincrement())
+  name       String
+  partNumber String @unique
+  stock      Int    // 当前库存
+  safetyStock Int   // 安全库存
+  unit       String
+  deviceId   Int
+  device     Device @relation(fields: [deviceId], references: [id])
+}
+
+// 维保单
+model MaintenanceOrder {
+  id          Int      @id @default(autoincrement())
+  deviceId    Int
+  device      Device   @relation(fields: [deviceId], references: [id])
+  orderType   String   // 定期维保/故障维修
+  priority    String   // 高/中/低
+  status      String   // 待分配/进行中/待确认/已完成
+  assignTeam  String?  // 维修班组
+  partsUsed   String?  // 使用的备件（JSON格式）
+  startTime   DateTime?
+  endTime     DateTime?
+  cost        Float    @default(0)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// 员工
+model Employee {
+  id          Int      @id @default(autoincrement())
+  name        String
+  employeeNo  String   @unique
+  position    String   // 饲养员/讲解员/维修员/馆长
+  skillLevel  Int      // 技能等级 1-5
+  department  String
+  maxWorkHours Float   // 每日最大工时
+  phone       String?
+  email       String?
+  status      String   // 在职/休假/离职
+  schedules   WorkSchedule[]
+  shiftChangeRequestsAsApplicant ShiftChangeRequest[] @relation("Applicant")
+  shiftChangeRequestsAsTarget ShiftChangeRequest[] @relation("Target")
+  shiftChangeRequestsAsApprover ShiftChangeRequest[] @relation("Approver")
+}
+
+// 排班
+model WorkSchedule {
+  id         Int      @id @default(autoincrement())
+  employeeId Int
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  date       DateTime
+  shiftType  String   // 早班/中班/晚班/休息
+  startTime  DateTime?
+  endTime    DateTime?
+  zone       String?  // 负责区域
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// 调班申请
+model ShiftChangeRequest {
+  id               Int       @id @default(autoincrement())
+  applicantId      Int
+  applicant        Employee  @relation("Applicant", fields: [applicantId], references: [id])
+  targetEmployeeId Int?
+  targetEmployee   Employee? @relation("Target", fields: [targetEmployeeId], references: [id])
+  originalDate     DateTime
+  targetDate       DateTime
+  originalShift    String
+  targetShift      String
+  reason           String
+  status           String    // 待审批/已批准/已拒绝
+  approverId       Int?
+  approver         Employee? @relation("Approver", fields: [approverId], references: [id])
+  approvalAt       DateTime?
+  approvalComment  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+// 健康记录
+model HealthRecord {
+  id          Int      @id @default(autoincrement())
+  animalId    Int
+  animal      Animal   @relation(fields: [animalId], references: [id])
+  checkDate   DateTime
+  weight      Float?
+  length      Float?
+  temperature Float?
+  symptoms    String?
+  diagnosis   String?
+  treatment   String?
+  veterinarian String
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+// 游客数据
+model Visitor {
+  id          Int      @id @default(autoincrement())
+  date        DateTime
+  zone        String   // 展区
+  hour        Int      // 小时 0-23
+  visitorCount Int     // 游客数量
+  density     Float    // 密度（人/平方米）
+  createdAt   DateTime @default(now())
+}
+
+// 系统日志
+model SystemLog {
+  id        Int      @id @default(autoincrement())
+  type      String   // 操作日志/错误日志/警报日志
+  module    String   // 所属模块
+  content   String
+  operator  String?
+  ip        String?
+  createdAt DateTime @default(now())
+}
+
+// 月度报告
+model MonthlyReport {
+  id         Int      @id @default(autoincrement())
+  year       Int
+  month      Int
+  content    String   // JSON格式存储报告数据
+  generatedBy String
+  filePath   String?
+  createdAt  DateTime @default(now())
+}
