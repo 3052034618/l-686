@@ -16,14 +16,17 @@ import {
   List,
   Descriptions,
   Alert,
-  Drawer
+  Drawer,
+  Divider,
+  Tooltip
 } from 'antd'
 import {
   BarChartOutlined,
   DownloadOutlined,
   FileTextOutlined,
   HeatMapOutlined,
-  EyeOutlined
+  EyeOutlined,
+  InfoCircleOutlined
 } from '@ant-design/icons'
 import ReactECharts from 'echarts-for-react'
 import { api } from '../store/appStore'
@@ -39,6 +42,8 @@ export default function StatisticsReport() {
   const [deviceStats, setDeviceStats] = useState<any>(null)
   const [heatmapData, setHeatmapData] = useState<any>(null)
   const [reports, setReports] = useState<any[]>([])
+  const [monthlyComparison, setMonthlyComparison] = useState<any[]>([])
+  const [comparisonMonths, setComparisonMonths] = useState<number>(6)
   const [dateRange, setDateRange] = useState<any>([
     dayjs().subtract(30, 'day'),
     dayjs()
@@ -51,7 +56,8 @@ export default function StatisticsReport() {
 
   useEffect(() => {
     fetchAllData()
-  }, [dateRange, heatmapDate])
+    fetchMonthly()
+  }, [dateRange, heatmapDate, comparisonMonths])
 
   const fetchAllData = async () => {
     try {
@@ -80,6 +86,15 @@ export default function StatisticsReport() {
       setReports(reportList)
     } catch (e) {
       message.error('获取统计数据失败')
+    }
+  }
+
+  const fetchMonthly = async () => {
+    try {
+      const data = await api.statistics.getMonthlyComparison(comparisonMonths)
+      setMonthlyComparison(data)
+    } catch (e) {
+      console.error(e)
     }
   }
 
@@ -178,6 +193,122 @@ export default function StatisticsReport() {
       }
     }]
   }
+
+  const monthlyVisitorOption = {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['月游客量', '日均游客(右轴)'] },
+    xAxis: {
+      type: 'category',
+      data: monthlyComparison.map(d => d.monthLabel)
+    },
+    yAxis: [
+      { type: 'value', name: '游客量(人次)' },
+      { type: 'value', name: '日均游客' }
+    ],
+    grid: { bottom: 60, top: 50, left: 60, right: 60 },
+    series: [
+      {
+        name: '月游客量',
+        type: 'bar',
+        data: monthlyComparison.map(d => d.totalVisitors),
+        itemStyle: { color: '#1890ff' },
+        label: { show: true, position: 'top', formatter: '{c}' }
+      },
+      {
+        name: '日均游客(右轴)',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        data: monthlyComparison.map(d => d.avgDailyVisitors),
+        itemStyle: { color: '#fa8c16' },
+        lineStyle: { width: 3 }
+      }
+    ]
+  }
+
+  const monthlyDeviceOption = {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['设备利用率(%)', '运行中设备数', '设备总数'] },
+    xAxis: {
+      type: 'category',
+      data: monthlyComparison.map(d => d.monthLabel)
+    },
+    yAxis: [
+      { type: 'value', name: '利用率(%)', min: 0, max: 100 },
+      { type: 'value', name: '设备数(台)' }
+    ],
+    grid: { bottom: 60, top: 50, left: 60, right: 60 },
+    series: [
+      {
+        name: '设备利用率(%)',
+        type: 'line',
+        smooth: true,
+        areaStyle: { opacity: 0.3 },
+        data: monthlyComparison.map(d => d.deviceUtilization),
+        itemStyle: { color: '#52c41a' },
+        lineStyle: { width: 3 },
+        label: { show: true, formatter: '{c}%' }
+      },
+      {
+        name: '运行中设备数',
+        type: 'bar',
+        yAxisIndex: 1,
+        data: monthlyComparison.map(d => d.runningDevices),
+        itemStyle: { color: '#722ed1' }
+      },
+      {
+        name: '设备总数',
+        type: 'bar',
+        yAxisIndex: 1,
+        data: monthlyComparison.map(d => d.totalDevices),
+        itemStyle: { color: '#8c8c8c' }
+      }
+    ]
+  }
+
+  const monthlyAlertOption = {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['水质异常总次数', '一级警报(严重)'] },
+    xAxis: {
+      type: 'category',
+      data: monthlyComparison.map(d => d.monthLabel)
+    },
+    yAxis: { type: 'value', name: '次数' },
+    grid: { bottom: 60, top: 50, left: 60, right: 40 },
+    series: [
+      {
+        name: '水质异常总次数',
+        type: 'bar',
+        stack: 'total',
+        data: monthlyComparison.map(d => d.waterAlertCount - d.criticalAlertCount),
+        itemStyle: { color: '#faad14' },
+        label: { show: true, formatter: (p: any) => p.data === 0 ? '' : p.data }
+      },
+      {
+        name: '一级警报(严重)',
+        type: 'bar',
+        stack: 'total',
+        data: monthlyComparison.map(d => d.criticalAlertCount),
+        itemStyle: { color: '#ff4d4f' },
+        label: { show: true, formatter: (p: any) => p.data === 0 ? '' : p.data, position: 'inside' }
+      }
+    ]
+  }
+
+  const monthlyComparisonColumns = [
+    { title: '月份', dataIndex: 'month', width: 100 },
+    { title: '月游客量', dataIndex: 'totalVisitors', render: (v: number) => `${v.toLocaleString()} 人次` },
+    { title: '日均游客', dataIndex: 'avgDailyVisitors', render: (v: number) => `${v.toLocaleString()} 人` },
+    { title: '设备利用率', dataIndex: 'deviceUtilization', render: (v: number) => (
+      <Tag color={v >= 80 ? 'green' : v >= 60 ? 'blue' : 'orange'}>{v}%</Tag>
+    )},
+    { title: '水质异常', key: 'alert', render: (_: any, r: any) => (
+      <Space>
+        <span>总{r.waterAlertCount}次</span>
+        {r.criticalAlertCount > 0 && <Tag color="red">一级{r.criticalAlertCount}次</Tag>}
+      </Space>
+    )}
+  ]
 
   const visitorHeatmapOption = {
     tooltip: {
@@ -405,6 +536,7 @@ export default function StatisticsReport() {
           <TabPane tab="游客分析" key="visitor" />
           <TabPane tab="热力分布" key="heatmap" />
           <TabPane tab="场馆布局" key="layout" />
+          <TabPane tab="月度对比" key="monthly" />
           <TabPane tab="报告管理" key="reports" />
         </Tabs>
 
@@ -488,7 +620,30 @@ export default function StatisticsReport() {
         )}
 
         {activeTab === 'layout' && (
-          <Card title="场馆布局图 - 实时状态">
+          <Card
+            title={
+              <Space>
+                <span>场馆布局图 - 展区密度与水温</span>
+                <Divider type="vertical" />
+                <MonthPicker
+                  value={heatmapDate}
+                  onChange={(date) => date && setHeatmapDate(date)}
+                  allowClear={false}
+                  format="YYYY年MM月"
+                />
+                <Tag color="blue">
+                  数据日：{heatmapDate.format('YYYY-MM-DD dddd')}
+                </Tag>
+              </Space>
+            }
+            extra={
+              <Tooltip title="切换月份或日期后，场馆布局中的密度、水温将按该时间范围自动刷新">
+                <span style={{ color: '#888', fontSize: 12 }}>
+                  <InfoCircleOutlined /> 图例：密度低 绿 / 中 橙 / 高 红 · 水温 蓝色正常，红色异常
+                </span>
+              </Tooltip>
+            }
+          >
             <svg width="650" height="480" style={{ display: 'block', margin: '0 auto' }}>
               {zones.map(zone => (
                 <g key={zone.id}>
@@ -559,6 +714,95 @@ export default function StatisticsReport() {
               </g>
             </svg>
           </Card>
+        )}
+
+        {activeTab === 'monthly' && (
+          <>
+            <Card
+              title={
+                <Space>
+                  <BarChartOutlined />
+                  <span>月度趋势对比视图</span>
+                  <Divider type="vertical" />
+                  <span>对比周期：最近</span>
+                  <Select
+                    value={comparisonMonths}
+                    onChange={(v) => setComparisonMonths(v)}
+                    style={{ width: 110 }}
+                  >
+                    <Option value={3}>3 个月</Option>
+                    <Option value={6}>6 个月</Option>
+                    <Option value={12}>12 个月</Option>
+                  </Select>
+                </Space>
+              }
+              size="small"
+              style={{ marginBottom: 16 }}
+            >
+              <Row gutter={[16, 16]}>
+                <Col span={8}>
+                  <div className="stat-card">
+                    <Statistic
+                      title="对比周期总游客"
+                      value={monthlyComparison.reduce((s, m) => s + m.totalVisitors, 0).toLocaleString()}
+                      suffix="人次"
+                    />
+                  </div>
+                </Col>
+                <Col span={8}>
+                  <div className="stat-card orange">
+                    <Statistic
+                      title="平均设备利用率"
+                      value={monthlyComparison.length > 0
+                        ? (monthlyComparison.reduce((s, m) => s + m.deviceUtilization, 0) / monthlyComparison.length).toFixed(1)
+                        : 0
+                      }
+                      suffix="%"
+                    />
+                  </div>
+                </Col>
+                <Col span={8}>
+                  <div className="stat-card blue">
+                    <Statistic
+                      title="累计水质异常"
+                      value={monthlyComparison.reduce((s, m) => s + m.waterAlertCount, 0)}
+                      suffix="次"
+                    />
+                  </div>
+                </Col>
+              </Row>
+            </Card>
+
+            <Row gutter={[16, 16]}>
+              <Col span={24}>
+                <Card title="📊 游客量月度趋势（总量 + 日均）" extra={<Tag color="blue">{monthlyComparison.length} 个月</Tag>}>
+                  <ReactECharts option={monthlyVisitorOption} style={{ height: 340 }} notMerge lazyUpdate />
+                </Card>
+              </Col>
+              <Col span={12}>
+                <Card title="⚙️ 设备利用率月度趋势">
+                  <ReactECharts option={monthlyDeviceOption} style={{ height: 340 }} notMerge lazyUpdate />
+                </Card>
+              </Col>
+              <Col span={12}>
+                <Card title="⚠️ 水质异常次数月度趋势" extra={<Tag color="red">一级警报单独高亮</Tag>}>
+                  <ReactECharts option={monthlyAlertOption} style={{ height: 340 }} notMerge lazyUpdate />
+                </Card>
+              </Col>
+              <Col span={24}>
+                <Card title="📋 月度对比明细表">
+                  <Table
+                    columns={monthlyComparisonColumns}
+                    dataSource={monthlyComparison}
+                    rowKey="month"
+                    bordered
+                    pagination={false}
+                    size="middle"
+                  />
+                </Card>
+              </Col>
+            </Row>
+          </>
         )}
 
         {activeTab === 'reports' && (

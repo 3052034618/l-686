@@ -340,3 +340,44 @@ export async function getReports() {
     orderBy: { createdAt: 'desc' }
   })
 }
+
+export async function getMonthlyComparison(months: number = 6) {
+  const result: any[] = []
+  const now = dayjs()
+
+  for (let i = months - 1; i >= 0; i--) {
+    const target = now.subtract(i, 'month')
+    const startDate = target.startOf('month')
+    const endDate = target.endOf('month')
+
+    const [visitorList, deviceList, alerts] = await Promise.all([
+      prisma.visitor.findMany({
+        where: { date: { gte: startDate.toDate(), lte: endDate.toDate() } }
+      }),
+      prisma.device.findMany({ include: { parts: true } }),
+      prisma.waterQualityAlert.findMany({
+        where: { createdAt: { gte: startDate.toDate(), lte: endDate.toDate() } }
+      })
+    ])
+
+    const totalVisitors = visitorList.reduce((sum, v) => sum + v.visitorCount, 0)
+    const runningDevices = deviceList.filter(d => d.status === '正常运行').length
+    const utilization = deviceList.length > 0
+      ? Number(((runningDevices / deviceList.length) * 100).toFixed(1))
+      : 0
+
+    result.push({
+      month: target.format('YYYY-MM'),
+      monthLabel: `${target.month() + 1}月`,
+      totalVisitors,
+      avgDailyVisitors: Math.round(totalVisitors / endDate.date()),
+      deviceUtilization: utilization,
+      waterAlertCount: alerts.length,
+      criticalAlertCount: alerts.filter(a => a.level === '一级').length,
+      runningDevices,
+      totalDevices: deviceList.length
+    })
+  }
+
+  return result
+}

@@ -106,13 +106,14 @@ const api: IpcApi = {
 
   // 统计报告
   statistics: {
-    getVisitorStats: (startDate: string, endDate: string, groupBy: string) => ipcRenderer.invoke('statistics:getVisitorStats', startDate, endDate, groupBy),
+    getVisitorStats: (startDate: string, endDate: string, groupBy?: string) => ipcRenderer.invoke('statistics:getVisitorStats', startDate, endDate, groupBy),
     getHealthStats: (startDate: string, endDate: string) => ipcRenderer.invoke('statistics:getHealthStats', startDate, endDate),
     getDeviceStats: (startDate: string, endDate: string) => ipcRenderer.invoke('statistics:getDeviceStats', startDate, endDate),
     getHeatmapData: (date: string) => ipcRenderer.invoke('statistics:getHeatmapData', date),
     generateMonthlyReport: (year: number, month: number) => ipcRenderer.invoke('statistics:generateMonthlyReport', year, month),
     exportPDF: (reportId: number) => ipcRenderer.invoke('statistics:exportPDF', reportId),
     getReports: () => ipcRenderer.invoke('statistics:getReports'),
+    getMonthlyComparison: (months?: number) => ipcRenderer.invoke('statistics:getMonthlyComparison', months)
   },
 
   // 实时数据

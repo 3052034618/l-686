@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   Table,
   Button,
@@ -16,7 +16,11 @@ import {
   List,
   Avatar,
   Input,
-  Alert
+  Alert,
+  Switch,
+  Tooltip,
+  Descriptions,
+  Drawer
 } from 'antd'
 import {
   SyncOutlined,
@@ -24,29 +28,54 @@ import {
   CheckOutlined,
   CloseOutlined,
   UserOutlined,
-  CalendarOutlined
+  CalendarOutlined,
+  EyeOutlined,
+  FilterOutlined
 } from '@ant-design/icons'
 import { api, useAppStore } from '../store/appStore'
-import dayjs from 'dayjs'
+import dayjs, { Dayjs } from 'dayjs'
 
 const { Option } = Select
-const { RangePicker } = DatePicker
+const { RangePicker, MonthPicker } = DatePicker
 const { TabPane } = Tabs
 const { TextArea } = Input
 
 export default function ScheduleManagement() {
-  const [schedules, setSchedules] = useState<any[]>([])
+  const [allSchedules, setAllSchedules] = useState<any[]>([])
   const [employees, setEmployees] = useState<any[]>([])
   const [shiftRequests, setShiftRequests] = useState<any[]>([])
   const [isGenerating, setIsGenerating] = useState(false)
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false)
+  const [isDetailOpen, setIsDetailOpen] = useState(false)
+  const [selectedRequest, setSelectedRequest] = useState<any>(null)
   const [activeTab, setActiveTab] = useState('schedule')
+  const [onlyMine, setOnlyMine] = useState(true)
   const [selectedDate, setSelectedDate] = useState<any>([
     dayjs().startOf('week'),
     dayjs().endOf('week')
   ])
+  const [requestStatus, setRequestStatus] = useState<string>('all')
   const [form] = Form.useForm()
+  const [rejectForm] = Form.useForm()
+  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false)
   const currentUser = useAppStore((state) => state.currentUser)
+
+  const schedules = useMemo(() => {
+    if (!onlyMine || !currentUser?.id) return allSchedules
+    return allSchedules.filter(s => s.employeeId === currentUser.id)
+  }, [allSchedules, onlyMine, currentUser?.id])
+
+  const mySchedulesForPicker = useMemo(() => {
+    if (!currentUser?.id) return []
+    return allSchedules
+      .filter(s => s.employeeId === currentUser.id && s.shiftType !== '休息')
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+  }, [allSchedules, currentUser?.id])
+
+  const filteredRequests = useMemo(() => {
+    if (requestStatus === 'all') return shiftRequests
+    return shiftRequests.filter(r => r.status === requestStatus)
+  }, [shiftRequests, requestStatus])
 
   useEffect(() => {
     fetchData()
@@ -65,7 +94,7 @@ export default function ScheduleManagement() {
         api.schedule.getShiftChangeRequests()
       ])
 
-      setSchedules(scheduleList)
+      setAllSchedules(scheduleList)
       setEmployees(employeeList)
       setShiftRequests(requestList)
     } catch (e) {
@@ -91,18 +120,36 @@ export default function ScheduleManagement() {
 
   const handleRequestShiftChange = () => {
     form.resetFields()
-    if (currentUser?.id) {
-      form.setFieldsValue({ applicantId: currentUser.id })
+    if (mySchedulesForPicker.length === 0) {
+      message.warning('当前时间段内没有您的上班排班可申请调换')
+      return
     }
     setIsRequestModalOpen(true)
   }
 
+  const onPickOriginalSchedule = (scheduleId: number) => {
+    const picked = allSchedules.find(s => s.id === scheduleId)
+    if (picked) {
+      form.setFieldsValue({
+        originalScheduleId: scheduleId,
+        originalDate: dayjs(picked.date),
+        originalShift: picked.shiftType
+      })
+    }
+  }
+
   const handleRequestSubmit = async (values: any) => {
     try {
-      await api.schedule.createShiftChangeRequest({
-        ...values,
+      const payload = {
+        originalDate: dayjs(values.originalDate).format('YYYY-MM-DD'),
+        originalShift: values.originalShift,
+        targetDate: dayjs(values.targetDate).format('YYYY-MM-DD'),
+        targetShift: values.targetShift,
+        targetEmployeeId: values.targetEmployeeId || null,
+        reason: values.reason,
         applicantId: currentUser?.id || 1
-      })
+      }
+      await api.schedule.createShiftChangeRequest(payload)
       message.success('调班申请已提交，等待审批')
       setIsRequestModalOpen(false)
       fetchData()
@@ -121,28 +168,31 @@ export default function ScheduleManagement() {
     }
   }
 
-  const handleRejectRequest = (record: any) => {
-    Modal.confirm({
-      title: '拒绝调班申请',
-      content: (
-        <TextArea
-          id="rejectReason"
-          rows={4}
-          placeholder="请输入拒绝原因"
-          style={{ marginTop: 10 }}
-        />
-      ),
-      onOk: async () => {
-        const input = document.getElementById('rejectReason') as HTMLTextAreaElement
-        try {
-          await api.schedule.rejectShiftChange(record.id, currentUser?.id || 1, input?.value || '无')
-          message.success('已拒绝')
-          fetchData()
-        } catch (e) {
-          message.error('操作失败')
-        }
-      }
-    })
+  const openRejectModal = (record: any) => {
+    rejectForm.resetFields()
+    setSelectedRequest(record)
+    setIsRejectModalOpen(true)
+  }
+
+  const handleRejectConfirm = async () => {
+    if (!selectedRequest) return
+    try {
+      const values = await rejectForm.validateFields()
+      await api.schedule.rejectShiftChange(selectedRequest.id, currentUser?.id || 1, values.rejectReason)
+      message.success('已拒绝')
+      rejectForm.resetFields()
+      setSelectedRequest(null)
+      setIsRejectModalOpen(false)
+      fetchData()
+    } catch (e: any) {
+      if (e?.errorFields) return
+      message.error('操作失败')
+    }
+  }
+
+  const handleViewRequest = (record: any) => {
+    setSelectedRequest(record)
+    setIsDetailOpen(true)
   }
 
   const getShiftColor = (shiftType: string) => {
@@ -195,6 +245,21 @@ export default function ScheduleManagement() {
       title: '备注',
       dataIndex: 'notes',
       ellipsis: true
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 100,
+      render: (_: any, record: any) => (
+        onlyMine &&
+        record.shiftType !== '休息' &&
+        <Button type="link" onClick={() => {
+          onPickOriginalSchedule(record.id)
+          setIsRequestModalOpen(true)
+        }}>
+          申请调换
+        </Button>
+      )
     }
   ]
 
@@ -202,74 +267,98 @@ export default function ScheduleManagement() {
     {
       title: '申请人',
       dataIndex: 'applicant',
-      render: (applicant: any) => applicant?.name
+      render: (applicant: any) => applicant?.name || '-',
+      width: 90
     },
     {
-      title: '原日期',
-      dataIndex: 'originalDate',
-      render: (t: string) => dayjs(t).format('YYYY-MM-DD')
+      title: '原排班',
+      key: 'original',
+      width: 160,
+      render: (_: any, r: any) => (
+        <Space direction="vertical" size={2}>
+          <span>{dayjs(r.originalDate).format('YYYY-MM-DD')}</span>
+          <Tag color={getShiftColor(r.originalShift)}>{r.originalShift}</Tag>
+        </Space>
+      )
     },
     {
-      title: '原班次',
-      dataIndex: 'originalShift',
-      render: (type: string) => <Tag color={getShiftColor(type)}>{type}</Tag>
-    },
-    {
-      title: '目标日期',
-      dataIndex: 'targetDate',
-      render: (t: string) => dayjs(t).format('YYYY-MM-DD')
-    },
-    {
-      title: '目标班次',
-      dataIndex: 'targetShift',
-      render: (type: string) => <Tag color={getShiftColor(type)}>{type}</Tag>
+      title: '目标排班',
+      key: 'target',
+      width: 160,
+      render: (_: any, r: any) => (
+        <Space direction="vertical" size={2}>
+          <span>{dayjs(r.targetDate).format('YYYY-MM-DD')}</span>
+          <Tag color={getShiftColor(r.targetShift)}>{r.targetShift}</Tag>
+        </Space>
+      )
     },
     {
       title: '对班员工',
       dataIndex: 'targetEmployee',
-      render: (employee: any) => employee?.name || '-'
+      render: (employee: any) => employee?.name || <span style={{ color: '#999' }}>无(单人调)</span>,
+      width: 100
     },
     {
-      title: '原因',
+      title: '调班原因',
       dataIndex: 'reason',
-      ellipsis: true
+      ellipsis: true,
+      width: 160
     },
     {
-      title: '状态',
-      dataIndex: 'status',
-      render: (status: string) => {
+      title: '审批人',
+      dataIndex: 'approver',
+      render: (approver: any) => approver?.name || <span style={{ color: '#bbb' }}>等待处理</span>,
+      width: 90
+    },
+    {
+      title: '处理结果',
+      key: 'result',
+      width: 220,
+      render: (_: any, r: any) => {
         const colors: Record<string, string> = {
           '待审批': 'orange',
           '已批准': 'green',
           '已拒绝': 'red'
         }
-        return <Tag color={colors[status]}>{status}</Tag>
+        return (
+          <Space direction="vertical" size={2}>
+            <Tag color={colors[r.status]}>{r.status}</Tag>
+            {r.approvalAt && (
+              <span style={{ fontSize: 12, color: '#888' }}>
+                {dayjs(r.approvalAt).format('MM-DD HH:mm')}
+              </span>
+            )}
+            {r.rejectReason && (
+              <Tooltip title={r.rejectReason}>
+                <span style={{ fontSize: 12, color: '#ff4d4f', maxWidth: 160 }}>
+                  原因: {r.rejectReason.length > 8 ? r.rejectReason.slice(0, 8) + '…' : r.rejectReason}
+                </span>
+              </Tooltip>
+            )}
+          </Space>
+        )
       }
     },
     {
       title: '操作',
       key: 'action',
-      width: 150,
+      width: 180,
       render: (_: any, record: any) => (
-        record.status === '待审批' && (
-          <Space>
-            <Button
-              type="link"
-              icon={<CheckOutlined />}
-              onClick={() => handleApproveRequest(record)}
-            >
-              批准
-            </Button>
-            <Button
-              type="link"
-              danger
-              icon={<CloseOutlined />}
-              onClick={() => handleRejectRequest(record)}
-            >
-              拒绝
-            </Button>
-          </Space>
-        )
+        <Space>
+          <Button type="link" icon={<EyeOutlined />} onClick={() => handleViewRequest(record)}>
+            详情
+          </Button>
+          {record.status === '待审批' && (
+            <>
+              <Button type="link" icon={<CheckOutlined />} onClick={() => handleApproveRequest(record)}>
+                批准
+              </Button>
+              <Button type="link" danger icon={<CloseOutlined />} onClick={() => openRejectModal(record)}>
+                拒绝
+              </Button>
+            </>
+          )}
+        </Space>
       )
     }
   ]
@@ -319,30 +408,78 @@ export default function ScheduleManagement() {
 
         <Tabs activeKey={activeTab} onChange={setActiveTab}>
           <TabPane tab="排班表" key="schedule" />
-          <TabPane tab="调班申请" key="requests" />
+          <TabPane tab={
+            <Space>
+              调班申请
+              <Tag color="orange">{shiftRequests.filter(r => r.status === '待审批').length}</Tag>
+            </Space>
+          } key="requests" />
           <TabPane tab="日历视图" key="calendar" />
         </Tabs>
 
         {activeTab === 'schedule' && (
-          <Table
-            columns={scheduleColumns}
-            dataSource={schedules}
-            rowKey="id"
-            bordered
-          />
+          <>
+            <Row style={{ marginBottom: 16 }}>
+              <Col>
+                <Space>
+                  <span style={{ color: '#666' }}>
+                    <FilterOutlined /> 视图筛选：
+                  </span>
+                  <Switch
+                    checked={onlyMine}
+                    onChange={setOnlyMine}
+                    checkedChildren={`只看我自己 (${currentUser?.name || '-'})`}
+                    unCheckedChildren="查看全部员工"
+                  />
+                  <span style={{ color: '#888', fontSize: 12 }}>
+                    共 {schedules.length} 条排班记录
+                  </span>
+                </Space>
+              </Col>
+            </Row>
+            <Table
+              columns={scheduleColumns}
+              dataSource={schedules}
+              rowKey="id"
+              bordered
+              pagination={{ pageSize: 10, showSizeChanger: true }}
+            />
+          </>
         )}
 
         {activeTab === 'requests' && (
-          <Table
-            columns={requestColumns}
-            dataSource={shiftRequests}
-            rowKey="id"
-            bordered
-          />
+          <>
+            <Row style={{ marginBottom: 16 }}>
+              <Col>
+                <Space>
+                  <span><FilterOutlined /> 状态筛选：</span>
+                  <Select value={requestStatus} onChange={setRequestStatus} style={{ width: 140 }}>
+                    <Option value="all">全部</Option>
+                    <Option value="待审批">待审批</Option>
+                    <Option value="已批准">已批准</Option>
+                    <Option value="已拒绝">已拒绝</Option>
+                  </Select>
+                  <span style={{ color: '#888', fontSize: 12 }}>共 {filteredRequests.length} 条申请</span>
+                </Space>
+              </Col>
+            </Row>
+            <Table
+              columns={requestColumns}
+              dataSource={filteredRequests}
+              rowKey="id"
+              bordered
+              pagination={{ pageSize: 8, showSizeChanger: true }}
+            />
+          </>
         )}
 
         {activeTab === 'calendar' && (
           <Row gutter={[16, 16]}>
+            {Object.entries(scheduleByDate).length === 0 && (
+              <Col span={24}>
+                <Alert message="当前时间段暂无排班数据" type="info" />
+              </Col>
+            )}
             {Object.entries(scheduleByDate).map(([date, daySchedules]: [string, any]) => (
               <Col span={24} key={date}>
                 <Card title={
@@ -350,6 +487,7 @@ export default function ScheduleManagement() {
                     <CalendarOutlined />
                     {date}
                     <Tag color="blue">{daySchedules.filter((s: any) => s.shiftType !== '休息').length} 人上班</Tag>
+                    <Tag>{daySchedules.filter((s: any) => s.shiftType === '休息').length} 人休息</Tag>
                   </Space>
                 }>
                   <List
@@ -393,7 +531,8 @@ export default function ScheduleManagement() {
         open={isRequestModalOpen}
         onCancel={() => setIsRequestModalOpen(false)}
         footer={null}
-        width={500}
+        width={560}
+        destroyOnClose
       >
         <Form
           form={form}
@@ -414,23 +553,56 @@ export default function ScheduleManagement() {
             showIcon={false}
             style={{ marginBottom: 16 }}
           />
+
+          <Form.Item
+            name="originalScheduleId"
+            label="选择原班次（从您当前排班中选取）"
+            rules={[{ required: true, message: '请选择要调换的原排班' }]}
+          >
+            <Select
+              placeholder="选择您要调换的班次"
+              onChange={onPickOriginalSchedule}
+              showSearch
+              optionFilterProp="label"
+            >
+              {mySchedulesForPicker.length === 0 && (
+                <Option disabled value={0} label="当前没有可选班次">
+                  当前时间段内没有您的上班排班
+                </Option>
+              )}
+              {mySchedulesForPicker.map(s => (
+                <Option
+                  key={s.id}
+                  value={s.id}
+                  label={`${dayjs(s.date).format('MM-DD')} ${s.shiftType} ${s.zone || ''}`}
+                >
+                  <Space>
+                    <Tag color={getShiftColor(s.shiftType)}>{s.shiftType}</Tag>
+                    <span>{dayjs(s.date).format('YYYY-MM-DD dddd')}</span>
+                    {s.zone && <span style={{ color: '#888' }}>· {s.zone}</span>}
+                  </Space>
+                </Option>
+              ))}
+            </Select>
+          </Form.Item>
+
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item
                 name="originalDate"
                 label="原日期"
-                rules={[{ required: true, message: '请选择原日期' }]}
+                rules={[{ required: true, message: '请选择' }]}
               >
-                <DatePicker style={{ width: '100%' }} />
+                <DatePicker style={{ width: '100%' }} disabled />
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item
                 name="originalShift"
                 label="原班次"
-                rules={[{ required: true, message: '请选择原班次' }]}
+                rules={[{ required: true, message: '请选择' }]}
               >
-                <Select placeholder="请选择班次">
+                <Select disabled>
                   <Option value="早班">早班</Option>
                   <Option value="中班">中班</Option>
                   <Option value="晚班">晚班</Option>
@@ -438,6 +610,9 @@ export default function ScheduleManagement() {
               </Form.Item>
             </Col>
           </Row>
+
+          <DividerWithText text="调至" />
+
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item
@@ -465,12 +640,16 @@ export default function ScheduleManagement() {
           </Row>
           <Form.Item
             name="targetEmployeeId"
-            label="对班员工（可选）"
+            label="对班员工（两人互换时选择）"
           >
-            <Select placeholder="请选择对班员工" allowClear>
-              {employees.map(emp => (
-                <Option key={emp.id} value={emp.id}>{emp.name}</Option>
-              ))}
+            <Select placeholder="如果是和某位同事互换，请选择对方" allowClear>
+              {employees
+                .filter(e => e.status === '在职' && e.id !== currentUser?.id)
+                .map(emp => (
+                  <Option key={emp.id} value={emp.id}>
+                    {emp.name}（{emp.position || emp.department || '员工'}）
+                  </Option>
+                ))}
             </Select>
           </Form.Item>
           <Form.Item
@@ -481,7 +660,7 @@ export default function ScheduleManagement() {
             <TextArea rows={3} placeholder="请详细说明调班原因" />
           </Form.Item>
 
-          <Form.Item>
+          <Form.Item style={{ marginBottom: 0 }}>
             <Space>
               <Button type="primary" htmlType="submit">提交申请</Button>
               <Button onClick={() => setIsRequestModalOpen(false)}>取消</Button>
@@ -489,6 +668,138 @@ export default function ScheduleManagement() {
           </Form.Item>
         </Form>
       </Modal>
+
+      <Drawer
+        title="调班申请详情"
+        placement="right"
+        width={480}
+        open={isDetailOpen}
+        onClose={() => setIsDetailOpen(false)}
+      >
+        {selectedRequest && (
+          <>
+            <Descriptions title="申请信息" bordered column={1} size="small">
+              <Descriptions.Item label="申请编号">#{selectedRequest.id}</Descriptions.Item>
+              <Descriptions.Item label="申请人">
+                <Space>
+                  <Avatar size="small" icon={<UserOutlined />} />
+                  {selectedRequest.applicant?.name || '-'}
+                  {selectedRequest.applicant?.position && `（${selectedRequest.applicant.position}）`}
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="原排班">
+                <Space>
+                  <span>{dayjs(selectedRequest.originalDate).format('YYYY-MM-DD dddd')}</span>
+                  <Tag color={getShiftColor(selectedRequest.originalShift)}>{selectedRequest.originalShift}</Tag>
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="目标排班">
+                <Space>
+                  <span>{dayjs(selectedRequest.targetDate).format('YYYY-MM-DD dddd')}</span>
+                  <Tag color={getShiftColor(selectedRequest.targetShift)}>{selectedRequest.targetShift}</Tag>
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="对班员工">
+                {selectedRequest.targetEmployee?.name || '无（单人调班）'}
+              </Descriptions.Item>
+              <Descriptions.Item label="调班原因">
+                {selectedRequest.reason || '-'}
+              </Descriptions.Item>
+            </Descriptions>
+
+            <DividerWithText text="审批处理" />
+            <Descriptions bordered column={1} size="small">
+              <Descriptions.Item label="当前状态">
+                {selectedRequest.status === '待审批' && <Tag color="orange">待审批</Tag>}
+                {selectedRequest.status === '已批准' && <Tag color="green">已批准</Tag>}
+                {selectedRequest.status === '已拒绝' && <Tag color="red">已拒绝</Tag>}
+              </Descriptions.Item>
+              <Descriptions.Item label="审批人">
+                {selectedRequest.approver?.name || <span style={{ color: '#bbb' }}>尚未处理</span>}
+              </Descriptions.Item>
+              <Descriptions.Item label="审批时间">
+                {selectedRequest.approvalAt
+                  ? dayjs(selectedRequest.approvalAt).format('YYYY-MM-DD HH:mm:ss')
+                  : <span style={{ color: '#bbb' }}>-</span>}
+              </Descriptions.Item>
+              {selectedRequest.rejectReason && (
+                <Descriptions.Item label="拒绝原因">
+                  <span style={{ color: '#ff4d4f' }}>{selectedRequest.rejectReason}</span>
+                </Descriptions.Item>
+              )}
+              {selectedRequest.approvalComment && (
+                <Descriptions.Item label="审批备注">
+                  {selectedRequest.approvalComment}
+                </Descriptions.Item>
+              )}
+            </Descriptions>
+
+            <div style={{ marginTop: 24, textAlign: 'right' }}>
+              <Space>
+                {selectedRequest.status === '待审批' && (
+                  <>
+                    <Button type="primary" icon={<CheckOutlined />} onClick={() => {
+                      handleApproveRequest(selectedRequest)
+                      setIsDetailOpen(false)
+                    }}>
+                      通过审批
+                    </Button>
+                    <Button danger icon={<CloseOutlined />} onClick={() => {
+                      openRejectModal(selectedRequest)
+                      setIsDetailOpen(false)
+                    }}>
+                      拒绝
+                    </Button>
+                  </>
+                )}
+                <Button onClick={() => setIsDetailOpen(false)}>关闭</Button>
+              </Space>
+            </div>
+          </>
+        )}
+      </Drawer>
+
+      <Modal
+        title="拒绝调班申请"
+        open={isRejectModalOpen}
+        onCancel={() => {
+          rejectForm.resetFields()
+          setIsRejectModalOpen(false)
+        }}
+        onOk={handleRejectConfirm}
+        okText="确认拒绝"
+        cancelText="取消"
+        okButtonProps={{ danger: true }}
+        destroyOnClose
+      >
+        <Form form={rejectForm} layout="vertical">
+          <Alert
+            message={selectedRequest ? (
+              <>拒绝 <strong>{selectedRequest.applicant?.name || '-'}</strong> 的调班申请（#{selectedRequest.id}）</>
+            ) : ''}
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+          />
+          <Form.Item
+            name="rejectReason"
+            label="拒绝原因"
+            rules={[{ required: true, message: '请输入拒绝原因' }]}
+          >
+            <TextArea rows={4} placeholder="请输入拒绝此调班申请的原因" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
+  )
+}
+
+function DividerWithText({ text }: { text: string }) {
+  return (
+    <Row align="middle" style={{ margin: '8px 0 16px' }}>
+      <Col flex={1}><div style={{ height: 1, background: '#f0f0f0' }} /></Col>
+      <Col style={{ padding: '0 12px', color: '#999', fontSize: 12 }}>{text}</Col>
+      <Col flex={1}><div style={{ height: 1, background: '#f0f0f0' }} /></Col>
+    </Row>
   )
 }

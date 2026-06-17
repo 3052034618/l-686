@@ -106,13 +106,14 @@ export interface ScheduleApi {
 }
 
 export interface StatisticsApi {
-  getVisitorStats: (startDate: string, endDate: string, groupBy: string) => Promise<any[]>
+  getVisitorStats: (startDate: string, endDate: string, groupBy?: string) => Promise<any[]>
   getHealthStats: (startDate: string, endDate: string) => Promise<any>
   getDeviceStats: (startDate: string, endDate: string) => Promise<any>
   getHeatmapData: (date: string) => Promise<any>
   generateMonthlyReport: (year: number, month: number) => Promise<any>
   exportPDF: (reportId: number) => Promise<string>
   getReports: () => Promise<any[]>
+  getMonthlyComparison: (months?: number) => Promise<any[]>
 }
 
 export interface RealtimeApi {

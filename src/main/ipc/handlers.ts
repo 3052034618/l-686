@@ -27,7 +27,8 @@ import {
   getHeatmapData,
   generateMonthlyReport,
   exportPDF,
-  getReports
+  getReports,
+  getMonthlyComparison
 } from '../services/statistics'
 import dayjs from 'dayjs'
 
@@ -323,10 +324,28 @@ export function registerIpcHandlers() {
         })
       }
     } else if (approval.type === '调班申请') {
+      let approverId = parseInt(approver) || 0
+      if (!approverId) {
+        const matched = await prisma.employee.findFirst({
+          where: { OR: [{ name: approver }, { position: { contains: approver } }] },
+          orderBy: { id: 'asc' }
+        })
+        approverId = matched?.id || 1
+      }
       await prisma.shiftChangeRequest.update({
         where: { id: approval.relatedId },
-        data: { status: '已批准', approverId: parseInt(approver) || 1, approvalAt: new Date() }
+        data: {
+          status: '已批准',
+          approverId,
+          approvalAt: new Date(),
+          approvalComment: comment
+        }
       })
+      try {
+        await approveShiftChange(approval.relatedId, approverId, comment)
+      } catch (e) {
+        console.error('同步调班审批结果失败:', e)
+      }
     }
 
     showNotification('审批通过', `${approval.type} #${approval.relatedId} 已通过审批`)
@@ -356,10 +375,27 @@ export function registerIpcHandlers() {
         data: { status: '已拒绝' }
       })
     } else if (approval.type === '调班申请') {
-      await prisma.shiftChangeRequest.update({
-        where: { id: approval.relatedId },
-        data: { status: '已拒绝', approverId: parseInt(approver), approvalAt: new Date() }
-      })
+      let approverId = parseInt(approver) || 0
+      if (!approverId) {
+        const matched = await prisma.employee.findFirst({
+          where: { OR: [{ name: approver }, { position: { contains: approver } }] },
+          orderBy: { id: 'asc' }
+        })
+        approverId = matched?.id || 1
+      }
+      try {
+        await rejectShiftChange(approval.relatedId, approverId, comment)
+      } catch (e) {
+        await prisma.shiftChangeRequest.update({
+          where: { id: approval.relatedId },
+          data: {
+            status: '已拒绝',
+            approverId,
+            approvalAt: new Date(),
+            approvalComment: comment
+          }
+        })
+      }
     }
 
     showNotification('审批拒绝', `${approval.type} #${approval.relatedId} 已被拒绝`)
@@ -644,6 +680,10 @@ export function registerIpcHandlers() {
 
   ipcMain.handle('statistics:getReports', async () => {
     return getReports()
+  })
+
+  ipcMain.handle('statistics:getMonthlyComparison', async (_, months?: number) => {
+    return getMonthlyComparison(months)
   })
 
   // 实时数据
