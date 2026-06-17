@@ -75,8 +75,8 @@ export default function StatisticsReport() {
 
       setVisitorStats(visitors)
       setHealthStats(health)
-      setDeviceStats(deviceStats)
-      setHeatmapData(heatmapData)
+      setDeviceStats(device)
+      setHeatmapData(heatmap)
       setReports(reportList)
     } catch (e) {
       message.error('获取统计数据失败')

@@ -20,7 +20,7 @@ import {
   FormOutlined,
   EyeOutlined
 } from '@ant-design/icons'
-import { api } from '../store/appStore'
+import { api, useAppStore } from '../store/appStore'
 import dayjs from 'dayjs'
 
 const { Option } = Select
@@ -33,6 +33,7 @@ export default function PoolAssignment() {
   const [selectedAssignment, setSelectedAssignment] = useState<any>(null)
   const [pools, setPools] = useState<any[]>([])
   const [form] = Form.useForm()
+  const currentUser = useAppStore((state) => state.currentUser)
 
   useEffect(() => {
     fetchData()
@@ -80,18 +81,34 @@ export default function PoolAssignment() {
 
   const handleAdjustSubmit = async (values: any) => {
     try {
-      await api.poolAssignment.update(selectedAssignment.id, {
-        poolId: values.poolId,
-        notes: values.note
-      })
-
       const approvals = await api.approval.getAll({ type: '展池分配' })
       const relatedApproval = approvals.find((a: any) => a.relatedId === selectedAssignment.id)
-      if (relatedApproval) {
-        await api.approval.requestAdjustment(relatedApproval.id, values.note, '饲养员')
+
+      const targetPool = pools.find(p => p.id === values.poolId)
+      const pendingData = {
+        poolId: values.poolId,
+        notes: values.note,
+        summary: `${selectedAssignment.animal?.name} 调整至 ${targetPool?.name || '未知展池'}`
       }
 
-      message.success('调整申请已提交')
+      if (relatedApproval) {
+        await api.approval.requestAdjustment(
+          relatedApproval.id,
+          values.note,
+          currentUser?.name || '员工',
+          pendingData
+        )
+      } else {
+        message.warning('未找到关联审批记录，已直接创建调整审批')
+        await api.approval.requestAdjustment(
+          selectedAssignment.id,
+          values.note,
+          currentUser?.name || '员工',
+          pendingData
+        )
+      }
+
+      message.success('调整申请已提交，等待馆长审批后生效')
       setIsAdjustModalOpen(false)
       fetchData()
     } catch (e) {

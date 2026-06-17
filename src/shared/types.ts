@@ -54,7 +54,7 @@ export interface ApprovalApi {
   getPending: () => Promise<any[]>
   approve: (id: number, approver: string, comment?: string) => Promise<any>
   reject: (id: number, approver: string, comment: string) => Promise<any>
-  requestAdjustment: (id: number, note: string, applicant: string) => Promise<any>
+  requestAdjustment: (id: number, note: string, applicant: string, pendingData?: any) => Promise<any>
 }
 
 export interface WaterQualityApi {

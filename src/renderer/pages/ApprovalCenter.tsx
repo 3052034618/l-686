@@ -19,7 +19,7 @@ import {
   CloseOutlined,
   EyeOutlined
 } from '@ant-design/icons'
-import { api } from '../store/appStore'
+import { api, useAppStore } from '../store/appStore'
 import dayjs from 'dayjs'
 
 const { Option } = Select
@@ -33,6 +33,7 @@ export default function ApprovalCenter() {
   const [selectedApproval, setSelectedApproval] = useState<any>(null)
   const [relatedData, setRelatedData] = useState<any>(null)
   const [form] = Form.useForm()
+  const currentUser = useAppStore((state) => state.currentUser)
 
   useEffect(() => {
     fetchData()
@@ -81,7 +82,7 @@ export default function ApprovalCenter() {
       content: '确定要通过此审批吗？',
       onOk: async () => {
         try {
-          await api.approval.approve(record.id, '张馆长')
+          await api.approval.approve(record.id, currentUser?.name || '馆长')
           message.success('审批通过')
           fetchData()
         } catch (e) {
@@ -110,7 +111,7 @@ export default function ApprovalCenter() {
       onOk: async () => {
         try {
           const values = await form.validateFields()
-          await api.approval.reject(record.id, '张馆长', values.comment)
+          await api.approval.reject(record.id, currentUser?.name || '馆长', values.comment)
           message.success('已拒绝')
           fetchData()
         } catch (e) {

@@ -48,7 +48,7 @@ const api: IpcApi = {
     getPending: () => ipcRenderer.invoke('approval:getPending'),
     approve: (id: number, approver: string, comment?: string) => ipcRenderer.invoke('approval:approve', id, approver, comment),
     reject: (id: number, approver: string, comment: string) => ipcRenderer.invoke('approval:reject', id, approver, comment),
-    requestAdjustment: (id: number, note: string, applicant: string) => ipcRenderer.invoke('approval:requestAdjustment', id, note, applicant),
+    requestAdjustment: (id: number, note: string, applicant: string, pendingData?: any) => ipcRenderer.invoke('approval:requestAdjustment', id, note, applicant, pendingData),
   },
 
   // 水质监测

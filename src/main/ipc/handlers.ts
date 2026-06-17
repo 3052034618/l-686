@@ -300,19 +300,32 @@ export function registerIpcHandlers() {
         where: { id: approval.relatedId }
       })
       if (assignment) {
-        await prisma.poolAssignment.update({
+        let updateData: any = { status: '已批准', approvalBy: approver, approvalAt: new Date() }
+
+        try {
+          if (approval.adjustmentNote && approval.adjustmentNote.startsWith('{')) {
+            const pendingWrapper = JSON.parse(approval.adjustmentNote)
+            if (pendingWrapper._pendingData) {
+              const pending = pendingWrapper._pendingData
+              if (pending.poolId) updateData.poolId = pending.poolId
+              if (pending.notes) updateData.notes = pending.notes
+            }
+          }
+        } catch (e) { /* 不是JSON格式，按原逻辑处理 */ }
+
+        const updatedAssignment = await prisma.poolAssignment.update({
           where: { id: approval.relatedId },
-          data: { status: '已批准', approvalBy: approver, approvalAt: new Date() }
+          data: updateData
         })
         await prisma.animal.update({
-          where: { id: assignment.animalId },
-          data: { exhibitPoolId: assignment.poolId }
+          where: { id: updatedAssignment.animalId },
+          data: { exhibitPoolId: updatedAssignment.poolId }
         })
       }
     } else if (approval.type === '调班申请') {
       await prisma.shiftChangeRequest.update({
         where: { id: approval.relatedId },
-        data: { status: '已批准', approverId: parseInt(approver), approvalAt: new Date() }
+        data: { status: '已批准', approverId: parseInt(approver) || 1, approvalAt: new Date() }
       })
     }
 
@@ -353,7 +366,7 @@ export function registerIpcHandlers() {
     return approval
   })
 
-  ipcMain.handle('approval:requestAdjustment', async (_, id: number, note: string, applicant: string) => {
+  ipcMain.handle('approval:requestAdjustment', async (_, id: number, note: string, applicant: string, pendingData?: any) => {
     const approval = await prisma.approval.update({
       where: { id },
       data: {
@@ -364,6 +377,10 @@ export function registerIpcHandlers() {
       }
     })
 
+    const adjustmentNote = pendingData
+      ? JSON.stringify({ _pendingData: pendingData, _note: note })
+      : note
+
     await prisma.approval.create({
       data: {
         type: approval.type,
@@ -371,7 +388,7 @@ export function registerIpcHandlers() {
         applicant,
         applicantRole: '员工',
         status: '待审批',
-        adjustmentNote: note
+        adjustmentNote
       }
     })
 

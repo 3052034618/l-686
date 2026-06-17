@@ -26,7 +26,7 @@ import {
   UserOutlined,
   CalendarOutlined
 } from '@ant-design/icons'
-import { api } from '../store/appStore'
+import { api, useAppStore } from '../store/appStore'
 import dayjs from 'dayjs'
 
 const { Option } = Select
@@ -46,6 +46,7 @@ export default function ScheduleManagement() {
     dayjs().endOf('week')
   ])
   const [form] = Form.useForm()
+  const currentUser = useAppStore((state) => state.currentUser)
 
   useEffect(() => {
     fetchData()
@@ -90,6 +91,9 @@ export default function ScheduleManagement() {
 
   const handleRequestShiftChange = () => {
     form.resetFields()
+    if (currentUser?.id) {
+      form.setFieldsValue({ applicantId: currentUser.id })
+    }
     setIsRequestModalOpen(true)
   }
 
@@ -97,7 +101,7 @@ export default function ScheduleManagement() {
     try {
       await api.schedule.createShiftChangeRequest({
         ...values,
-        applicantId: 2
+        applicantId: currentUser?.id || 1
       })
       message.success('调班申请已提交，等待审批')
       setIsRequestModalOpen(false)
@@ -109,7 +113,7 @@ export default function ScheduleManagement() {
 
   const handleApproveRequest = async (record: any) => {
     try {
-      await api.schedule.approveShiftChange(record.id, 1)
+      await api.schedule.approveShiftChange(record.id, currentUser?.id || 1)
       message.success('已批准')
       fetchData()
     } catch (e) {
@@ -131,7 +135,7 @@ export default function ScheduleManagement() {
       onOk: async () => {
         const input = document.getElementById('rejectReason') as HTMLTextAreaElement
         try {
-          await api.schedule.rejectShiftChange(record.id, 1, input?.value || '无')
+          await api.schedule.rejectShiftChange(record.id, currentUser?.id || 1, input?.value || '无')
           message.success('已拒绝')
           fetchData()
         } catch (e) {
@@ -396,6 +400,20 @@ export default function ScheduleManagement() {
           layout="vertical"
           onFinish={handleRequestSubmit}
         >
+          <Alert
+            message={
+              <Space>
+                <UserOutlined />
+                <span>
+                  申请人：<strong>{currentUser?.name || '未登录'}</strong>
+                  {currentUser?.position && `（${currentUser.position}）`}
+                </span>
+              </Space>
+            }
+            type="info"
+            showIcon={false}
+            style={{ marginBottom: 16 }}
+          />
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item
